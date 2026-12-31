@@ -48,6 +48,10 @@ pq_result *pq_start(pq_context ctx, pq_manifest keys, pq_bytes ec_sig,
                     pq_bytes pq_sig, pq_key one_time_ec);
 /* Field 0 = updated session, 1 = wrapped message key, 2 = one byte (3 prekey, 2 regular). */
 pq_result *pq_encrypt(pq_context ctx, pq_bytes message_key);
+/* Unauthenticated lookup hints only. Fields 0..2 are EC, signed EC and
+ * ML-KEM prekey IDs (four bytes each, big-endian). Field 3 is the base key.
+ * Never consume keys or update replay state before pq_decrypt succeeds. */
+pq_result *pq_prekey_info(pq_bytes message);
 /* Field 0 = updated session, 1 = unwrapped key. For type 3 pass the complete
  * signed prekey header and matching private records. Field 2 then contains
  * the sender base key for atomic replay tracking by the caller. */

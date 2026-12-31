@@ -3,6 +3,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef TEST_OPENSSL
+#include <openssl/evp.h>
+#endif
 
 static pq_bytes field(const pq_result *r, size_t i)
 {
@@ -43,6 +46,10 @@ static void exchange(int one_time)
     assert(field(sent,2).data[0] == 3);
     tx.session = field(sent,0);
     pq_entry entry = {bob, field(sent,1)};
+    pq_result *info = pq_prekey_info(entry.message);
+    assert(field(info,0).len == 4 && field(info,0).data[3] == 1);
+    assert(field(info,1).len == 4 && field(info,1).data[3] == 2);
+    assert(field(info,2).len == 4 && field(info,2).data[3] == (one_time ? 4 : 3));
     pq_result *header = pq_sign_header(identity(a,0),alice,&entry,1);
     pq_auth auth = {&entry,1,field(header,0),field(header,1)};
     pq_records keys = {field(ec,0),field(spk,0),field(one_time ? ot : kem,0)};
@@ -52,9 +59,17 @@ static void exchange(int one_time)
     bad = auth;
     bad.pq_sig.len = 0;
     assert(!pq_decrypt(rx,3,entry.message,bad,keys));
+    bad = auth;
+    bad.pq_sig = field(sig,1);
+    assert(!pq_decrypt(rx,3,entry.message,bad,keys));
+    bad = auth;
+    bad.ec_sig = field(sig,0);
+    assert(!pq_decrypt(rx,3,entry.message,bad,keys));
     pq_result *received = pq_decrypt(rx,3,entry.message,auth,keys);
     assert(field(received,1).len == 32 && !memcmp(field(received,1).data,data,32));
     assert(field(received,2).len == 33);
+    assert(field(info,3).len == 33 && !memcmp(field(info,3).data,field(received,2).data,33));
+    pq_free(info);
     rx.session = field(received,0);
     assert(!pq_decrypt(rx,3,entry.message,auth,keys));
     pq_result *reply = pq_encrypt(rx,mk);
@@ -69,8 +84,20 @@ int main(void)
     assert(pq_abi_version() == 1);
     pq_free(NULL);
     assert(!pq_generate_key((pq_bytes){NULL,32},PQ_MLKEM,0));
+#ifdef TEST_OPENSSL
+    EVP_MD_CTX *digest = EVP_MD_CTX_new();
+    assert(digest && EVP_DigestInit_ex(digest, EVP_sha256(), NULL));
+    assert(EVP_DigestUpdate(digest, "abc", 3));
+#endif
     exchange(1);
     exchange(0);
+#ifdef TEST_OPENSSL
+    unsigned char hash[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    assert(EVP_DigestFinal_ex(digest, hash, &len));
+    EVP_MD_CTX_free(digest);
+    assert(len == 32 && hash[0] == 0xba && hash[31] == 0xad);
+#endif
     puts("Hybrid bundle, authenticated PQXDH, replay rejection and ratchet reply OK");
     return 0;
 }

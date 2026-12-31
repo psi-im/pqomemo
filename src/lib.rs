@@ -406,6 +406,18 @@ pub unsafe extern "C" fn pq_encrypt(ctx: Context, key: Bytes) -> *mut Output {
     })
 }
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn pq_prekey_info(message: Bytes) -> *mut Output {
+    call(|| {
+        let pk = PreKeySignalMessage::try_from(message.get()?).ok()?;
+        Some(vec![
+            u32::from(pk.pre_key_id()?).to_be_bytes().to_vec(),
+            u32::from(pk.signed_pre_key_id()).to_be_bytes().to_vec(),
+            u32::from(pk.kyber_pre_key_id()?).to_be_bytes().to_vec(),
+            pk.base_key().serialize().into_vec(),
+        ])
+    })
+}
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn pq_decrypt(
     ctx: Context,
     kind: u8,
@@ -438,7 +450,10 @@ pub unsafe extern "C" fn pq_decrypt(
                     return None;
                 }
                 let pk = PreKeySignalMessage::try_from(wire).ok()?;
-                if pk.identity_key() != &s.peer {
+                if pk.identity_key() != &s.peer
+                    || pk.pre_key_id().is_none()
+                    || pk.kyber_pre_key_id().is_none()
+                {
                     return None;
                 }
                 base = pk.base_key().serialize().into_vec();

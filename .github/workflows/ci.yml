@@ -18,7 +18,12 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y protobuf-compiler gcc-mingw-w64-i686-posix gcc-mingw-w64-x86-64-posix
+          case "${{ matrix.target }}" in
+            i686-*) extra=gcc-mingw-w64-i686-posix ;;
+            x86_64-win7-*) extra=gcc-mingw-w64-x86-64-posix ;;
+            *) extra=libssl-dev ;;
+          esac
+          sudo apt-get install -y --no-install-recommends protobuf-compiler "$extra"
           rustup toolchain install "$(cat rust-toolchain)" --profile minimal --component rust-src,rustfmt
           cargo fmt --check
       - name: Build, inspect and link a standalone C consumer

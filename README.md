@@ -9,7 +9,7 @@ been tested. Do not use it for production messages.
 
 ## Build and consume
 
-Install rustup, protoc, GCC and CMake. Use the pinned nightly with rust-src.
+Install rustup, protoc, GCC and CMake. The extra Linux coexistence test uses libssl-dev. Use the pinned nightly with rust-src.
 On Ubuntu the cross builds use gcc-mingw-w64-i686-posix and
 gcc-mingw-w64-x86-64-posix.
 

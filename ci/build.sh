@@ -11,7 +11,7 @@ case "$target" in
     cargo_args+=(-Zbuild-std=std,panic_unwind)
     cmake_args+=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER="${prefix}gcc-posix")
     ;;
-  x86_64-unknown-linux-gnu) ;;
+  x86_64-unknown-linux-gnu) cmake_args+=(-DTEST_OPENSSL=ON) ;;
   *) exit 2 ;;
 esac
 cargo tree --locked --target "$target" -e normal,build --prefix none > dependencies.txt
@@ -30,6 +30,7 @@ cmake -S tests -B "$build" -DCMAKE_PREFIX_PATH="$pkg" "${cmake_args[@]}"
 cmake --build "$build"
 if [[ -z $prefix ]]; then
     "$build/roundtrip"
+    "$build/coexist"
 else
     cp "$build/roundtrip.exe" "$pkg/"
     "${prefix}objdump" -p "$pkg/roundtrip.exe" > "$pkg/imports.txt"
