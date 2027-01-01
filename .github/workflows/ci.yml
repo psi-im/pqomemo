@@ -46,7 +46,24 @@ jobs:
           name: pqomemo-${{ matrix.arch }}-win7-windows-gnu
       - name: Run Win7-targeted executable on Windows Server 2022
         run: .\roundtrip.exe
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Vendor the locked source tree once for all distributions
+        run: |
+          tag=$(cat ci/release-version)
+          git tag "$tag" HEAD
+          bash ci/vendor.sh "$tag" source-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: source-out/*.orig.tar.gz
+          if-no-files-found: error
   deb:
+    needs: source
     strategy:
       fail-fast: false
       matrix:
@@ -62,12 +79,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+          path: vendor-archive
       - name: Prepare a self-contained source package
         run: |
           sudo apt-get update
           sudo apt-get install -y debhelper dpkg-dev
           tag=$(cat ci/release-version)
           git tag "$tag" HEAD
+          export PQOMEMO_ORIG="$PWD/vendor-archive/pqomemo_${tag#v}.orig.tar.gz"
           debian/prepare-source "$tag" ${{ matrix.series }} 1~${{ matrix.suffix }} source-out
           dpkg-source -x source-out/*.dsc extracted
       - name: Build offline with distribution Rust and check installed ABI
@@ -116,6 +138,7 @@ jobs:
           [[ $tag =~ ^v0\.[0-9]+\.[0-9]+$ ]]
           grep -Fx "version = \"${tag#v}\"" Cargo.toml
           mkdir dist
+          cp artifacts/source/*.orig.tar.gz dist/
           for deb in artifacts/deb-*/*.deb; do
             name=$(basename "$deb")
             cp "$deb" "dist/${name//\~/-}"
