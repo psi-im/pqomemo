@@ -1,0 +1,5 @@
+Source: https://github.com/psi-im/pqomemo
+
+PQOmemo is distributed under AGPL-3.0-only. See LICENSE in this directory.
+The Monocles libsignal fork includes code copyright Signal Messenger, LLC.
+See vendor-licenses.gz for the dependency notices included with the sources.

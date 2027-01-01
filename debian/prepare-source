@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+set -euo pipefail
+[[ $# == 4 ]]
+ref=$1
+series=$2
+revision=$3
+out=$(realpath -m "$4")
+[[ "$ref" =~ ^v0\.[0-9]+\.[0-9]+$ && "$series" =~ ^(noble|resolute)$ ]]
+[[ "$revision" =~ ^[0-9][a-zA-Z0-9.+~]*$ ]]
+version=${ref#v}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out" "$work/pqomemo-$version"
+epoch=$(git show -s --format=%ct "$ref")
+git archive "$ref" | tar -xC "$work/pqomemo-$version"
+cd "$work/pqomemo-$version"
+grep -Fx "version = \"$version\"" Cargo.toml
+mv debian ../
+rm rust-toolchain
+mkdir -p .cargo
+cargo vendor --locked --versioned-dirs vendor > .cargo/config.toml
+export LC_ALL=C
+find vendor -type f \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' \) -print0 |
+    sort -z | xargs -0 -n1 sh -c 'printf "\n%s\n" "$0"; cat "$0"' > vendor-licenses
+archive="pqomemo_${version}.orig.tar.gz"
+tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C .. -cf - "pqomemo-$version" | gzip -n > "../$archive"
+mv ../debian .
+if [[ $series == resolute ]]; then
+    sed -i 's/cargo-1.91 | //;s/rustc-1.91 | //' debian/control
+fi
+sed -i "1c pqomemo ($version-$revision) $series; urgency=medium" debian/changelog
+dpkg-buildpackage -S -sa -nc -us -uc -d
+cp "../$archive" ../*.dsc ../*.debian.tar.* ../*_source.changes ../*_source.buildinfo "$out/"

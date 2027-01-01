@@ -1,0 +1,5 @@
+pqomemo (0.1.0-1) unstable; urgency=medium
+
+  * Initial shared library and development package.
+
+ -- Psi maintainers <rion4ik@gmail.com>  Fri, 01 Jan 2027 00:00:00 +0000
