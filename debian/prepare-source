@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+set -euo pipefail
+[[ $# == 4 ]]
+ref=$1
+series=$2
+revision=$3
+out=$(realpath -m "$4")
+[[ "$ref" =~ ^v0\.[0-9]+\.[0-9]+$ && "$series" =~ ^(noble|resolute)$ ]]
+[[ "$revision" =~ ^[0-9][a-zA-Z0-9.+~]*$ ]]
+version=${ref#v}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out" "$work/pqomemo-$version"
+archive="pqomemo_${version}.orig.tar.gz"
+if [[ -n ${PQOMEMO_ORIG:-} ]]; then
+    cp "$PQOMEMO_ORIG" "$work/$archive"
+else
+    bash ci/vendor.sh "$ref" "$work"
+fi
+git archive "$ref" debian | tar -xC "$work"
+tar -xzf "$work/$archive" -C "$work"
+cd "$work/pqomemo-$version"
+grep -Fx "version = \"$version\"" Cargo.toml
+test -s .cargo/config.toml
+mv ../debian .
+if [[ $series == resolute ]]; then
+    sed -i 's/cargo-1.91 | //;s/rustc-1.91 | //' debian/control
+fi
+sed -i "1c pqomemo ($version-$revision) $series; urgency=medium" debian/changelog
+dpkg-buildpackage -S -sa -nc -us -uc -d
+cp "../$archive" ../*.dsc ../*.debian.tar.* ../*_source.changes ../*_source.buildinfo "$out/"

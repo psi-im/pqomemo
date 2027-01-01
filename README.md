@@ -52,3 +52,27 @@ Input lengths are limited to 16 MiB per field and lists to 65536 entries.
 Apply tighter stanza and resource limits before calling the API.
 
 AGPL-3.0-only. See LICENSE and Cargo.lock for the pinned source dependencies.
+
+## Linux shared library and Ubuntu packaging
+
+Install `libpqomemo-dev` to build a consumer with the CMake target above.
+The runtime package is `libpqomemo0` (SONAME `libpqomemo.so.0`). Both
+Ubuntu packages use the system Rust compiler during the library build only.
+The Windows and portable Linux archives remain static.
+
+Prepare a signed-off tag for Launchpad using the Psi PPA workflow or test
+an unsigned source package locally from the repository root:
+
+```sh
+debian/prepare-source v0.1.0 noble 1~ubuntu24.04.1 out
+dpkg-source -x out/*.dsc extracted
+cd extracted
+sudo apt-get build-dep .
+dpkg-buildpackage -b -us -uc
+```
+
+Source preparation vendors Cargo.lock dependencies into the source archive.
+Binary builds use frozen, offline Cargo. CI tests both the staged and installed
+libraries with the C consumer. To publish a release, update Cargo.toml,
+Cargo.lock, debian/changelog and ci/release-version together in a reviewed PR.
+A change to ci/release-version on main publishes the tested assets after CI.

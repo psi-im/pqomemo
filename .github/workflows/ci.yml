@@ -46,3 +46,107 @@ jobs:
           name: pqomemo-${{ matrix.arch }}-win7-windows-gnu
       - name: Run Win7-targeted executable on Windows Server 2022
         run: .\roundtrip.exe
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Vendor the locked source tree once for all distributions
+        run: |
+          tag=$(cat ci/release-version)
+          git tag "$tag" HEAD
+          bash ci/vendor.sh "$tag" source-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: source-out/*.orig.tar.gz
+          if-no-files-found: error
+  deb:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            series: noble
+            suffix: ubuntu24.04.1
+          - os: ubuntu-26.04
+            series: resolute
+            suffix: ubuntu26.04.1
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+          path: vendor-archive
+      - name: Prepare a self-contained source package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debhelper dpkg-dev
+          tag=$(cat ci/release-version)
+          git tag "$tag" HEAD
+          export PQOMEMO_ORIG="$PWD/vendor-archive/pqomemo_${tag#v}.orig.tar.gz"
+          debian/prepare-source "$tag" ${{ matrix.series }} 1~${{ matrix.suffix }} source-out
+          dpkg-source -x source-out/*.dsc extracted
+      - name: Build offline with distribution Rust and check installed ABI
+        working-directory: extracted
+        run: |
+          sudo apt-get build-dep -y .
+          export PATH=/usr/bin:/bin
+          dpkg-buildpackage -b -us -uc
+          sudo apt-get install -y ../libpqomemo0_*.deb ../libpqomemo-dev_*.deb
+          so=/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/libpqomemo.so.0
+          readelf -d "$so" | grep -F 'Library soname: [libpqomemo.so.0]'
+          nm -D --defined-only "$so" | awk '{print $3}' | tee exports
+          if grep -v '^pq_' exports; then exit 1; fi
+          cmake -S tests -B installed -DTEST_OPENSSL=ON
+          cmake --build installed
+          installed/roundtrip
+          installed/coexist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.series }}
+          path: |
+            libpqomemo0_*.deb
+            libpqomemo-dev_*.deb
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'psi-im/pqomemo'
+    needs: [deb, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish tested packages only when the release version changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet HEAD^1 HEAD -- ci/release-version; then exit 0; fi
+          tag=$(cat ci/release-version)
+          [[ $tag =~ ^v0\.[0-9]+\.[0-9]+$ ]]
+          grep -Fx "version = \"${tag#v}\"" Cargo.toml
+          mkdir dist
+          cp artifacts/source/*.orig.tar.gz dist/
+          for deb in artifacts/deb-*/*.deb; do
+            name=$(basename "$deb")
+            cp "$deb" "dist/${name//\~/-}"
+          done
+          for dir in artifacts/pqomemo-*; do
+            tar -czf "dist/$(basename "$dir").tar.gz" -C "$dir" .
+          done
+          cd dist
+          sha256sum * | tee SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --title "PQOmemo $tag" \
+            --notes "Experimental C ABI. Ubuntu shared library and development packages, Linux and Win7 static SDKs. See README for limitations. Source commit $GITHUB_SHA." ./*
