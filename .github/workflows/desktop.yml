@@ -1,0 +1,41 @@
+name: Native desktop SDKs
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+          - os: macos-15
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            choco install protoc -y --no-progress
+            git config --global core.longpaths true
+          elif ! command -v protoc; then
+            brew install protobuf
+          fi
+          rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target "${{ matrix.target }}"
+      - name: Link and run the standalone C consumer
+        run: bash ci/native.sh "${{ matrix.target }}" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ matrix.target }}
+          path: pqomemo-*.tar.gz
+          if-no-files-found: error
