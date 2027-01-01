@@ -80,7 +80,7 @@ jobs:
           so=/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/libpqomemo.so.0
           readelf -d "$so" | grep -F 'Library soname: [libpqomemo.so.0]'
           nm -D --defined-only "$so" | awk '{print $3}' | tee exports
-          ! grep -v '^pq_' exports
+          if grep -v '^pq_' exports; then exit 1; fi
           cmake -S tests -B installed -DTEST_OPENSSL=ON
           cmake --build installed
           installed/roundtrip
@@ -116,7 +116,10 @@ jobs:
           [[ $tag =~ ^v0\.[0-9]+\.[0-9]+$ ]]
           grep -Fx "version = \"${tag#v}\"" Cargo.toml
           mkdir dist
-          cp artifacts/deb-*/*.deb dist/
+          for deb in artifacts/deb-*/*.deb; do
+            name=$(basename "$deb")
+            cp "$deb" "dist/${name//\~/-}"
+          done
           for dir in artifacts/pqomemo-*; do
             tar -czf "dist/$(basename "$dir").tar.gz" -C "$dir" .
           done

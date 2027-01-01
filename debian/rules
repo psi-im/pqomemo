@@ -7,8 +7,7 @@ export CARGO_NET_OFFLINE = true
 export RUSTC := $(shell command -v rustc-1.91 || command -v rustc)
 CARGO := $(shell command -v cargo-1.91 || command -v cargo)
 libdir = usr/lib/$(DEB_HOST_MULTIARCH)
-lib = debian/libpqomemo0/$(libdir)
-dev = debian/libpqomemo-dev/$(libdir)
+lib = target/stage/$(libdir)
 export RUSTFLAGS = --remap-path-prefix=$(CURDIR)=/usr/src/pqomemo -C link-arg=-Wl,-z,relro,-z,now
 
 %:
@@ -18,17 +17,18 @@ override_dh_auto_build:
 	$(CARGO) rustc --frozen --release --crate-type cdylib -- -C link-arg=-Wl,-soname,libpqomemo.so.0
 	install -Dm644 target/release/libpqomemo.so $(lib)/libpqomemo.so.$(DEB_VERSION_UPSTREAM)
 	ln -s libpqomemo.so.$(DEB_VERSION_UPSTREAM) $(lib)/libpqomemo.so.0
-	install -Dm644 include/pqomemo.h debian/libpqomemo-dev/usr/include/pqomemo.h
-	install -Dm644 cmake/PQOmemoShared.cmake $(dev)/cmake/PQOmemo/PQOmemoConfig.cmake
-	ln -s libpqomemo.so.0 $(dev)/libpqomemo.so
+	install -Dm644 include/pqomemo.h target/stage/usr/include/pqomemo.h
+	install -Dm644 cmake/PQOmemoShared.cmake $(lib)/cmake/PQOmemo/PQOmemoConfig.cmake
+	ln -s libpqomemo.so.0 $(lib)/libpqomemo.so
 
 override_dh_auto_test:
-	mkdir -p target/stage
-	cp -a debian/libpqomemo*/usr target/stage/
 	cmake -S tests -B target/consumer -DPQOmemo_DIR=$(CURDIR)/target/stage/$(libdir)/cmake/PQOmemo -DTEST_OPENSSL=ON
 	cmake --build target/consumer
 	target/consumer/roundtrip
 	target/consumer/coexist
+
+override_dh_auto_install:
+	cp -a target/stage/. debian/tmp/
 
 override_dh_installdocs:
 	dh_installdocs --link-doc=libpqomemo0 LICENSE vendor-licenses
