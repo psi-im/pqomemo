@@ -1,0 +1,20 @@
+[package]
+name = "pqomemo"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+libsignal-protocol = { git = "https://codeberg.org/monocles/pq-omemo-2.git", rev = "a06359b299fa9b94281fa1beebd3465664cc93d1", features = ["mlkem1024"] }
+rand = "0.9"
+zeroize = "1.8"
+
+[profile.release]
+opt-level = "s"
+debug = false
+lto = "fat"
+codegen-units = 1

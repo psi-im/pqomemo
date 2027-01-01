@@ -1,0 +1,48 @@
+name: C ABI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-gnu, i686-win7-windows-gnu, x86_64-win7-windows-gnu]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          case "${{ matrix.target }}" in
+            i686-*) extra=gcc-mingw-w64-i686-posix ;;
+            x86_64-win7-*) extra=gcc-mingw-w64-x86-64-posix ;;
+            *) extra=libssl-dev ;;
+          esac
+          sudo apt-get install -y --no-install-recommends protobuf-compiler "$extra"
+          rustup toolchain install "$(cat rust-toolchain)" --profile minimal --component rust-src,rustfmt
+          cargo fmt --check
+      - name: Build, inspect and link a standalone C consumer
+        run: bash ci/build.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqomemo-${{ matrix.target }}
+          path: target/package-${{ matrix.target }}/
+          if-no-files-found: error
+  windows:
+    needs: build
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [i686, x86_64]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pqomemo-${{ matrix.arch }}-win7-windows-gnu
+      - name: Run Win7-targeted executable on Windows Server 2022
+        run: .\roundtrip.exe
