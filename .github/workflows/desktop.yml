@@ -1,0 +1,75 @@
+name: Native desktop SDKs
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+          - os: macos-15
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the exact v0.1.0 library for the additional release assets
+        uses: actions/checkout@v4
+        with:
+          ref: 32d2786c18714e4f767cef952b6777c621a936bf
+          path: released
+          persist-credentials: false
+      - name: Prepare toolchain
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            choco install protoc -y --no-progress
+            git config --global core.longpaths true
+          elif ! command -v protoc; then
+            brew install protobuf
+          fi
+          rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target "${{ matrix.target }}"
+      - name: Link and run the standalone C consumer
+        run: bash ci/native.sh "${{ matrix.target }}" released
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ matrix.target }}
+          path: pqomemo-*.tar.gz
+          if-no-files-found: error
+  publish:
+    needs: native
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == 'psi-im/pqomemo'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdk-*
+          merge-multiple: true
+      - name: Add missing SDKs without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=psi-im/pqomemo
+          test "$(gh api "repos/$repo/commits/v0.1.0" --jq .sha)" = 32d2786c18714e4f767cef952b6777c621a936bf
+          gh release view v0.1.0 -R "$repo" --json assets --jq '.assets[].name' > existing
+          for sdk in pqomemo-*.tar.gz; do
+            sha256sum "$sdk"
+            if ! grep -Fxq "$sdk" existing; then
+              gh release upload v0.1.0 -R "$repo" "$sdk"
+            fi
+          done
