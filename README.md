@@ -58,7 +58,10 @@ AGPL-3.0-only. See LICENSE and Cargo.lock for the pinned source dependencies.
 Install `libpqomemo-dev` to build a consumer with the CMake target above.
 The runtime package is `libpqomemo0` (SONAME `libpqomemo.so.0`). Both
 Ubuntu packages use the system Rust compiler during the library build only.
-The Windows and portable Linux archives remain static.
+The Windows, macOS and portable Linux archives remain static.
+CI also runs the same C consumer on MSVC x64 and macOS (Intel and Apple Silicon).
+The three additional v0.1.0 archives have individual SHA-256 digests on GitHub.
+The original SHA256SUMS is unchanged. Subsequent releases include all SDKs in SHA256SUMS.
 
 Prepare a signed-off tag for Launchpad using the Psi PPA workflow or test
 an unsigned source package locally from the repository root:

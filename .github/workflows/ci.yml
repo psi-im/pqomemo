@@ -7,6 +7,8 @@ on:
 permissions:
   contents: read
 jobs:
+  desktop:
+    uses: ./.github/workflows/desktop.yml
   build:
     runs-on: ubuntu-24.04
     strategy:
@@ -116,7 +118,7 @@ jobs:
           if-no-files-found: error
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'psi-im/pqomemo'
-    needs: [deb, windows]
+    needs: [deb, windows, desktop]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -133,12 +135,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if git diff --quiet HEAD^1 HEAD -- ci/release-version; then exit 0; fi
+          if git diff --quiet HEAD^1 HEAD -- ci/release-version; then
+            # Backfill the existing release once, only if its ABI, source and toolchain are unchanged.
+            if git cat-file -e HEAD^1:ci/native.sh 2>/dev/null; then exit 0; fi
+            base=32d2786c18714e4f767cef952b6777c621a936bf
+            test "$(git rev-parse HEAD^1)" = "$base"
+            test "$(gh api repos/psi-im/pqomemo/commits/v0.1.0 --jq .sha)" = "$base"
+            git diff --exit-code "$base" HEAD -- Cargo.toml Cargo.lock rust-toolchain src include
+            gh release view v0.1.0 --json assets --jq '.assets[].name' > existing
+            for sdk in artifacts/sdk-*/*.tar.gz; do
+              sha256sum "$sdk"
+              if ! grep -Fxq "$(basename "$sdk")" existing; then
+                gh release upload v0.1.0 "$sdk"
+              fi
+            done
+            exit 0
+          fi
           tag=$(cat ci/release-version)
           [[ $tag =~ ^v0\.[0-9]+\.[0-9]+$ ]]
           grep -Fx "version = \"${tag#v}\"" Cargo.toml
           mkdir dist
-          cp artifacts/source/*.orig.tar.gz dist/
+          cp artifacts/source/*.orig.tar.gz artifacts/sdk-*/*.tar.gz dist/
           for deb in artifacts/deb-*/*.deb; do
             name=$(basename "$deb")
             cp "$deb" "dist/${name//\~/-}"
@@ -149,4 +166,4 @@ jobs:
           cd dist
           sha256sum * | tee SHA256SUMS
           gh release create "$tag" --target "$GITHUB_SHA" --title "PQOmemo $tag" \
-            --notes "Experimental C ABI. Ubuntu shared library and development packages, Linux and Win7 static SDKs. See README for limitations. Source commit $GITHUB_SHA." ./*
+            --notes "Experimental C ABI. Ubuntu shared library and development packages, Linux, Win7, MSVC and macOS static SDKs. See README for limitations. Source commit $GITHUB_SHA." ./*
